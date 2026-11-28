@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Paint Desk</title>
+<style>
+:root {
+  color-scheme: light;
+  --blue: #0064dc;
+  --border: #d8d8dc;
+  font: 14px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: #242427;
+  background: #f4f4f6;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 16px clamp(16px, 4vw, 52px);
+  background: #fbfbfc;
+  border-bottom: 1px solid var(--border);
+}
+h1 { margin: 0; font-size: 21px; font-weight: 650; letter-spacing: -.025em; }
+main { max-width: 1250px; margin: auto; padding: 20px clamp(12px, 3vw, 28px); }
+nav, .group { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+nav { gap: 8px; margin-bottom: 16px; }
+nav .group { background: #e9e9ed; padding: 4px; border-radius: 10px; }
+button {
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+  color: inherit;
+  background: transparent;
+  border: 1px solid transparent;
+  padding: 6px 10px;
+  min-height: 32px;
+  border-radius: 7px;
+}
+button:hover:not(:disabled) { background: #fff; }
+button[aria-pressed="true"] {
+  background: white;
+  color: #0058bb;
+  box-shadow: 0 1px 3px #0002;
+}
+header button { background: white; border-color: var(--border); }
+button.primary, button.primary:hover { background: var(--blue); color: white; border-color: var(--blue); }
+#undo { color: #0058bb; font-weight: 650; }
+button:disabled { opacity: .45; cursor: default; }
+:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+label { display: flex; align-items: center; gap: 6px; padding-inline: 5px; }
+input[type=range] { width: 78px; accent-color: var(--blue); }
+input[type=color] { width: 29px; height: 26px; border: 0; padding: 0; background: none; }
+output { min-width: 36px; font-variant-numeric: tabular-nums; }
+canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: white;
+  touch-action: none;
+  cursor: crosshair;
+  border-radius: 4px;
+  box-shadow: 0 0 0 1px var(--border), 0 8px 24px #24242712;
+}
+small { display: block; margin-top: 12px; color: #53535a; }
+</style>
+<header><h1>Paint Desk</h1><div class="group"><button id="undo">↶ Undo</button><button id="redo">↷ Redo</button><button id="open">Open image</button><button id="save" class="primary">Save PNG</button></div></header>
+<main>
+<nav aria-label="Drawing tools">
+<div class="group" id="tools">
+<button data-tool="brush" aria-pressed="true">Brush</button><button data-tool="bucket" aria-pressed="false">Paint bucket</button><button data-tool="eraser" aria-pressed="false">Eraser</button><button data-tool="line" aria-pressed="false">Line</button><button data-tool="rectangle" aria-pressed="false">Rectangle</button><button data-tool="ellipse" aria-pressed="false">Ellipse</button>
+</div>
+<div class="group"><label>Color <input id="color" type="color" value="#243a35"></label><label>Size <input id="size" type="range" min="1" max="60" value="8"><output id="width">8 px</output></label></div>
+<div class="group"><button id="clear">Clear</button></div>
+</nav>
+<canvas width="1100" height="640" aria-label="Drawing canvas"></canvas>
+<small id="status" role="status">1100 × 640 px</small>
+<input id="file" type="file" accept="image/*" hidden>
+</main>
+<script>
+const byId = id => document.getElementById(id);
+const canvas = document.querySelector('canvas');
+const ctx = canvas.getContext('2d');
+const undo = [];
+const redo = [];
+let tool = 'brush';
+let stroke;
+let importVersion = 0;
+
+function snapshot() {
+  return ctx.getImageData(0, 0, canvas.width, canvas.height);
+}
+function updateHistory() {
+  byId('undo').disabled = !undo.length;
+  byId('redo').disabled = !redo.length;
+}
+function commit(before) {
+  undo.push(before);
+  if (undo.length > 20) undo.shift();
+  redo.length = 0;
+  updateHistory();
+}
+function travel(from, to) {
+  if (stroke || !from.length) return;
+  to.push(snapshot());
+  ctx.putImageData(from.pop(), 0, 0);
+  updateHistory();
+}
+function whiteCanvas() {
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+}
+function point(event) {
+  const rect = canvas.getBoundingClientRect();
+  return {x: (event.clientX - rect.left) * canvas.width / rect.width,
+          y: (event.clientY - rect.top) * canvas.height / rect.height};
+}
+function draw(next) {
+  const {type, color, size, before, start, last} = stroke;
+  const freehand = type === 'brush' || type === 'eraser';
+  ctx.lineWidth = size;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = color;
+  ctx.fillStyle = color;
+  if (!freehand) ctx.putImageData(before, 0, 0);
+  ctx.beginPath();
+  if (freehand && last.x === next.x && last.y === next.y) {
+    ctx.arc(next.x, next.y, size / 2, 0, Math.PI * 2);
+    ctx.fill();
+    return;
+  }
+  const dx = next.x - start.x;
+  const dy = next.y - start.y;
+  if (type === 'rectangle') {
+    ctx.rect(start.x, start.y, dx, dy);
+  } else if (type === 'ellipse') {
+    ctx.ellipse(start.x + dx / 2, start.y + dy / 2, Math.abs(dx) / 2, Math.abs(dy) / 2, 0, 0, Math.PI * 2);
+  } else {
+    const origin = freehand ? last : start;
+    ctx.moveTo(origin.x, origin.y);
+    ctx.lineTo(next.x, next.y);
+  }
+  ctx.stroke();
+  stroke.last = next;
+}
+function fillArea(start) {
+  const x = Math.floor(start.x);
+  const y = Math.floor(start.y);
+  const {width, height} = canvas;
+  if (x < 0 || y < 0 || x >= width || y >= height) return;
+
+  const before = snapshot();
+  const filled = new ImageData(new Uint8ClampedArray(before.data), width, height);
+  const pixels = filled.data;
+  const first = y * width + x;
+  const target = pixels.slice(first * 4, first * 4 + 4);
+  const color = Number.parseInt(byId('color').value.slice(1), 16);
+  const red = color >> 16;
+  const green = (color >> 8) & 255;
+  const blue = color & 255;
+  if (target[0] === red && target[1] === green && target[2] === blue && target[3] === 255) return;
+
+  const queue = new Int32Array(width * height);
+  let count = 0;
+  function visit(index) {
+    const offset = index * 4;
+    if (pixels[offset] !== target[0] || pixels[offset + 1] !== target[1] ||
+        pixels[offset + 2] !== target[2] || pixels[offset + 3] !== target[3]) return;
+    pixels[offset] = red;
+    pixels[offset + 1] = green;
+    pixels[offset + 2] = blue;
+    pixels[offset + 3] = 255;
+    queue[count++] = index;
+  }
+  visit(first);
+  for (let i = 0; i < count; i++) {
+    const index = queue[i];
+    const column = index % width;
+    if (column > 0) visit(index - 1);
+    if (column < width - 1) visit(index + 1);
+    if (index >= width) visit(index - width);
+    if (index < width * (height - 1)) visit(index + width);
+  }
+  ctx.putImageData(filled, 0, 0);
+  commit(before);
+}
+canvas.addEventListener('pointerdown', event => {
+  if (stroke || event.button !== 0) return;
+  const start = point(event);
+  if (tool === 'bucket') {
+    fillArea(start);
+    return;
+  }
+  stroke = {id: event.pointerId, type: tool, start, last: start, before: snapshot(),
+            color: tool === 'eraser' ? '#ffffff' : byId('color').value,
+            size: Number(byId('size').value)};
+  canvas.setPointerCapture(event.pointerId);
+  if (tool === 'brush' || tool === 'eraser') draw(start);
+});
+canvas.addEventListener('pointermove', event => {
+  if (stroke?.id === event.pointerId) draw(point(event));
+});
+canvas.addEventListener('pointerup', event => {
+  if (stroke?.id !== event.pointerId) return;
+  draw(point(event));
+  commit(stroke.before);
+  stroke = undefined;
+});
+function cancel(event) {
+  if (stroke?.id !== event.pointerId) return;
+  ctx.putImageData(stroke.before, 0, 0);
+  stroke = undefined;
+}
+canvas.addEventListener('pointercancel', cancel);
+canvas.addEventListener('lostpointercapture', cancel);
+byId('tools').addEventListener('click', event => {
+  const button = event.target.closest('[data-tool]');
+  if (!button) return;
+  tool = button.dataset.tool;
+  for (const option of byId('tools').querySelectorAll('button')) {
+    option.setAttribute('aria-pressed', String(option === button));
+  }
+});
+byId('size').oninput = event => { byId('width').value = event.target.value + ' px'; };
+byId('undo').onclick = () => travel(undo, redo);
+byId('redo').onclick = () => travel(redo, undo);
+byId('clear').onclick = () => {
+  if (stroke) return;
+  commit(snapshot());
+  whiteCanvas();
+};
+byId('open').onclick = () => { if (!stroke) byId('file').click(); };
+byId('file').onchange = async event => {
+  const file = event.target.files[0];
+  event.target.value = '';
+  if (!file) return;
+  const version = ++importVersion;
+  const url = URL.createObjectURL(file);
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    if (version !== importVersion) return;
+    if (stroke) {
+      ctx.putImageData(stroke.before, 0, 0);
+      stroke = undefined;
+    }
+    commit(snapshot());
+    whiteCanvas();
+    const scale = Math.min(1, canvas.width / image.width, canvas.height / image.height);
+    const w = image.width * scale;
+    const h = image.height * scale;
+    ctx.drawImage(image, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h);
+    byId('status').textContent = '1100 × 640 px';
+  } catch {
+    if (version === importVersion) byId('status').textContent = 'Could not open this image.';
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+};
+byId('save').onclick = () => {
+  if (stroke) return;
+  canvas.toBlob(blob => {
+    if (!blob) {
+      byId('status').textContent = 'Could not save the image.';
+      return;
+    }
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'paint-desk.png';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }, 'image/png');
+};
+whiteCanvas();
+updateHistory();
+</script>
+</html>
