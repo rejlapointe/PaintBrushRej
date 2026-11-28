@@ -21,7 +21,7 @@ header {
   flex-wrap: wrap;
   gap: 12px;
   padding: 16px clamp(16px, 4vw, 52px);
-  background: #fbfbfc;
+  background: var(--header-background, #fbfbfc);
   border-bottom: 1px solid var(--border);
 }
 h1 { margin: 0; font-size: 21px; font-weight: 650; letter-spacing: -.025em; }
@@ -47,6 +47,17 @@ button[aria-pressed="true"] {
   box-shadow: 0 1px 3px #0002;
 }
 header button { background: white; border-color: var(--border); }
+header .header-color {
+  background: var(--swatch);
+  border-color: #24242766;
+  width: 32px;
+  padding: 0;
+}
+header .header-color:hover:not(:disabled) { background: var(--swatch); border-color: #242427; }
+header .header-color[aria-pressed="true"] {
+  outline: 2px solid var(--blue);
+  outline-offset: 1px;
+}
 button.primary, button.primary:hover { background: var(--blue); color: white; border-color: var(--blue); }
 #undo { color: #0058bb; font-weight: 650; }
 button:disabled { opacity: .45; cursor: default; }
@@ -67,7 +78,18 @@ canvas {
 }
 small { display: block; margin-top: 12px; color: #53535a; }
 </style>
-<header><h1>Paint Desk</h1><div class="group"><button id="undo">↶ Undo</button><button id="redo">↷ Redo</button><button id="open">Open image</button><button id="save" class="primary">Save PNG</button></div></header>
+<header><h1>Paint Desk</h1>
+<div class="group" id="header-colors" role="group" aria-label="Header background">
+  <span>Header color</span>
+  <button class="header-color" style="--swatch: #fbfbfc" aria-label="White" aria-pressed="true"></button>
+  <button class="header-color" style="--swatch: #dbeafe" aria-label="Sky blue" aria-pressed="false"></button>
+  <button class="header-color" style="--swatch: #d1fae5" aria-label="Mint" aria-pressed="false"></button>
+  <button class="header-color" style="--swatch: #fef3c7" aria-label="Butter yellow" aria-pressed="false"></button>
+  <button class="header-color" style="--swatch: #fed7aa" aria-label="Peach" aria-pressed="false"></button>
+  <button class="header-color" style="--swatch: #fce7f3" aria-label="Rose" aria-pressed="false"></button>
+  <button class="header-color" style="--swatch: #ede9fe" aria-label="Lavender" aria-pressed="false"></button>
+</div>
+<div class="group"><button id="undo">↶ Undo</button><button id="redo">↷ Redo</button><button id="open">Open image</button><button id="save" class="primary">Save PNG</button></div></header>
 <main>
 <nav aria-label="Drawing tools">
 <div class="group" id="tools">
@@ -82,6 +104,14 @@ small { display: block; margin-top: 12px; color: #53535a; }
 </main>
 <script>
 const byId = id => document.getElementById(id);
+const headerColors = byId('header-colors');
+headerColors.addEventListener('click', event => {
+  const swatch = event.target.closest('.header-color');
+  if (!swatch) return;
+  headerColors.querySelector('[aria-pressed="true"]').setAttribute('aria-pressed', 'false');
+  swatch.setAttribute('aria-pressed', 'true');
+  headerColors.closest('header').style.setProperty('--header-background', swatch.style.getPropertyValue('--swatch'));
+});
 const canvas = document.querySelector('canvas');
 const ctx = canvas.getContext('2d');
 const undo = [];
